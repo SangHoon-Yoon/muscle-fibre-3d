@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Muscle fibre in 3D</title>
+<meta name="description" content="Interactive 3D model of a skeletal muscle fibre. Rotate, zoom and click to explore the sarcolemma, T-tubules, sarcoplasmic reticulum, actin and myosin, from the whole fibre down to a cross-bridge. Includes show and hide switches, labels and a sarcomere length slider that slides the filaments, plus a ten-step animation of excitation–contraction coupling, from sodium and potassium currents through calcium release and the cross-bridge cycle to relaxation.">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f7e4dc,#2a0d15);--panel:light-dark(#fffaf7,#3a1520);--ink:light-dark(#33101a,#fdeee8);--soft:light-dark(#75434d,#dcb0ac);--line:light-dark(#e6c4ba,#5f2b38);--accent:light-dark(#a51d3d,#ffb3a3);--on:light-dark(#fff,#33101a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;display:grid;grid-template-columns:minmax(0,1fr) 340px;overflow:hidden}
+button,input{font:inherit;color:inherit}button{cursor:pointer}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+h1{font-size:32px;line-height:1.05;margin:0;font-weight:700;letter-spacing:-.02em}
+@media(max-width:860px){body{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,62%) minmax(0,1fr)}h1{font-size:24px}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+#stage{position:relative;overflow:hidden}
+#stage canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;display:block}
+#stage canvas:active{cursor:grabbing}
+#head{position:absolute;left:20px;top:18px;pointer-events:none;z-index:3}
+#head p{margin:6px 0 0;color:var(--soft);font-size:14px}
+#head.in{background:var(--panel);border-radius:8px;padding:8px 14px;left:14px;top:12px}#head.in p{display:none}#head.in h1{font-size:20px}
+#labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+#labels button{position:absolute;left:0;top:0;pointer-events:auto;border:0;background:var(--panel);color:var(--ink);border-radius:6px;padding:3px 9px;font-size:13px;font-weight:600;white-space:nowrap;box-shadow:0 1px 5px #0003;border-bottom:3px solid var(--c)}
+#labels svg{position:absolute;inset:0;width:100%;height:100%}
+#labels line{stroke:var(--ink);stroke-width:1.2;opacity:.7}#labels circle{fill:var(--ink)}
+#views{position:absolute;left:0;right:0;bottom:0;display:flex;gap:6px;padding:12px 20px;overflow-x:auto;z-index:3}
+#views button{flex:1 0 auto;min-height:44px;border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:6px 12px;font-weight:600;font-size:14px}
+#views [aria-pressed=true]{background:var(--accent);color:var(--on);border-color:var(--accent)}
+#zoom{position:absolute;right:20px;top:18px;display:grid;gap:6px;z-index:3}
+#zoom button{width:44px;height:44px;border:1px solid var(--line);background:var(--panel);border-radius:8px;font-size:22px;line-height:1}
+#wait{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:var(--soft)}
+@media(max-width:860px){#head{left:16px;top:12px}#head p{display:none}#views{padding:8px 16px}#zoom{right:16px;top:12px}}
+#play{position:absolute;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;gap:6px;padding:12px 20px;z-index:3}
+#play button{min-height:44px;min-width:72px;border:1px solid var(--line);background:var(--panel);border-radius:8px;font-weight:600;font-size:14px}
+#play #pp{background:var(--accent);color:var(--on);border-color:var(--accent)}
+#pos{flex:1 1 220px;height:44px;margin:0;accent-color:var(--accent);background:var(--panel);border-radius:8px;padding:0 12px}
+[hidden]{display:none!important}
+</style>
+<main id="stage">
+ <div id="wait">Building the fibre…</div>
+ <div id="labels"></div>
+ <div id="head"><h1>Muscle fibre in 3D</h1><p>Drag to rotate, scroll or pinch to zoom, right-drag to pan.<br>Click a structure to identify it. Double-click to move in on it.</p></div>
+ <div id="zoom"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button></div>
+ <nav id="views" aria-label="Zoom levels"></nav>
+ <div id="play" hidden><button id="prev">Back</button><button id="pp">Play</button><button id="next">Next</button><input type="range" id="pos" min="0" max="9.999" step="0.005" value="0" aria-label="Position in the sequence"></div>
+</main>
+<style>
+aside{background:var(--panel);padding:20px;overflow-y:auto;display:flex;flex-direction:column;gap:18px}
+#parts{display:grid;gap:2px}
+.row{display:grid;grid-template-columns:1fr 44px;align-items:center;border-radius:8px}
+.row.sel{background:var(--bg)}
+.row>button{display:flex;align-items:center;gap:10px;min-height:44px;border:0;background:none;text-align:left;font-weight:600;padding:4px 8px}
+.row i{width:18px;height:18px;border-radius:50%;background:var(--c);flex:none}
+.row label{display:grid;place-items:center;height:44px}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);margin:0}
+h2{font-size:20px;line-height:1.2;margin:0 0 6px}
+aside p{margin:0;font-size:15px}
+aside>*{flex:none}#info{min-height:200px}
+#len{width:100%;height:44px;accent-color:var(--accent);margin:0}
+.top{display:flex;justify-content:space-between;font-weight:600}
+dl{display:grid;gap:8px 14px;margin:0;font-size:14px}
+dl div{display:flex;justify-content:space-between;border-top:1px solid var(--line);padding-top:5px}dt{color:var(--soft)}dd{margin:0;white-space:nowrap;font-weight:600;font-variant-numeric:tabular-nums}
+aside .note{font-size:13.5px;color:var(--soft)}
+.opt{display:flex;gap:10px;align-items:center;min-height:44px;font-weight:600;padding-left:8px;justify-content:space-between;padding-right:12px}
+#an,#ex{display:flex;flex-direction:column;gap:18px}#an>*,#ex>*{flex:none}
+#mode{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+#mode button{min-height:44px;border:0;background:none;font-weight:600}#mode [aria-pressed=true]{background:var(--accent);color:var(--on)}
+#sn{color:var(--soft);font-size:14px}#st{font-size:24px;line-height:1.1;margin:2px 0 8px}#now{font-weight:600;color:var(--accent);min-height:3em;margin-bottom:8px}#sd{min-height:13.6em}
+#chart{width:100%;display:block}#chart text{font-size:13px;fill:var(--ink)}#chart path{fill:none;stroke-width:2.5}#chart .ax{stroke:var(--line);stroke-width:1}.cur{stroke:var(--ink);stroke-width:1.5}
+.two{display:flex;flex-wrap:wrap;gap:4px 18px;align-items:center;font-size:15px}.two label{display:flex;align-items:center;gap:8px;min-height:44px}select{font:inherit;min-height:40px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);padding:0 8px}
+#steps{margin:0;padding:0 0 0 1.6em}#steps button{width:100%;min-height:44px;text-align:left;border:0;background:none;border-radius:8px;padding:4px 10px}#steps [aria-current] button{background:var(--bg);font-weight:700}
+</style>
+<aside>
+ <div id="mode" role="group" aria-label="Mode"><button id="mEx" aria-pressed="true">Explore</button><button id="mAn" aria-pressed="false">Contraction</button></div>
+ <div id="an" hidden>
+  <section><p id="sn"></p><h2 id="st"></h2><p id="now"></p><p id="sd"></p></section>
+  <section><svg id="chart" viewBox="0 0 304 170" role="img" aria-label="Membrane potential, calcium and force across the ten steps"></svg><p class="note">Horizontal axis: step number. Time is not to scale: the action potential lasts a few milliseconds, force tens to hundreds.</p></section>
+  <section class="two"><label for="speed">Speed <select id="speed"><option value="0.5">Half</option><option value="1" selected>Normal</option><option value="2">Double</option></select></label><label for="hold"><input type="checkbox" id="hold"> Pause after each step</label></section>
+  <ol id="steps"></ol>
+  <p class="note">Schematic. Ion numbers, protein sizes and distances are exaggerated so each event can be seen. Calcium is shown spreading from one triad to the exposed filaments, but in life every sarcomere is supplied by its own triads.</p>
+ </div>
+ <div id="ex">
+ <section><div id="parts"></div><label class="opt" for="lab">Labels<input type="checkbox" id="lab" checked></label></section>
+ <section id="info" aria-live="polite"><h2></h2><p></p></section>
+ <section><label class="top" for="len"><span>Sarcomere length</span><output id="lenv"></output></label>
+  <input type="range" id="len" min="2.2" max="3.6" step="0.02" value="2.6">
+  <dl id="bands"></dl></section>
+ <p class="note">Simplified mammalian skeletal muscle. Sarcomere proportions are to scale along the fibre, using a thick filament of 1.6 µm and a thin filament of 1.1 µm (thin filament length varies between species). Filaments are enlarged and far fewer than in life, as are the myofibrils and myosin heads. The membrane is drawn much too thick so its two layers show. Titin, nebulin, mitochondria, nuclei and glycogen are left out.</p>
+ </div>
+</aside>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s),T=window.THREE,PI=Math.PI;
+// One scene unit = 0.5 µm along the fibre. The fibre runs along x.
+const PARTS={
+ sarcolemma:{n:'Sarcolemma',c:'#e8957a',d:'The plasma membrane of the muscle fibre. It carries the action potential along the fibre, and it folds inward at many points to form the T-tubules.'},
+ ttubule:{n:'T-tubules',c:'#f0bd1a',d:'Narrow inward extensions of the sarcolemma, filled with extracellular fluid. They carry the action potential deep into the fibre. In mammals there are two sets per sarcomere, one at each junction of the A-band and I-band.'},
+ sr:{n:'Sarcoplasmic reticulum',c:'#3f93d6',d:'The calcium store wrapped around each myofibril. Its swollen ends, the terminal cisternae, sit either side of a T-tubule to form a triad. Calcium is released there through ryanodine receptors and pumped back mainly along the thinner tubules.'},
+ actin:{n:'Actin (thin filament)',c:'#1fa287',d:'Two twisted strands of actin units, anchored at the Z-disc and reaching towards the middle of the sarcomere. When calcium binds to troponin, the sites for myosin on actin are uncovered.'},
+ myosin:{n:'Myosin (thick filament)',c:'#c12e50',d:'A bundle of myosin molecules centred on the M-line. The heads project outward, bind actin and pull it towards the M-line, using adenosine triphosphate. The very middle has no heads and is called the bare zone.'},
+ fibril:{n:'Myofibrils and Z-discs',c:'#8f4a5c',d:'Each fibre is packed with parallel myofibrils, which are chains of sarcomeres. A sarcomere runs from one Z-disc to the next. Dark A-bands hold the myosin, and pale I-bands hold actin only.'}};
+const S={L:5.2,view:0,sel:'sarcolemma',on:Object.fromEntries(Object.keys(PARTS).map(k=>[k,true])),lab:true,an:false,G:0};
+const AN={tm:1,act:0,cyc:0,play:false,step:-1,last:-1,anc:null,t:0},U={uW:{value:-99},uA:{value:0},uT:{value:0}};
+const start=saved=>{
+ if(saved&&saved.on)Object.assign(S,saved);
+ let R;try{R=new T.WebGLRenderer({antialias:true,alpha:true})}catch(e){$('#wait').textContent='This browser could not start 3D graphics. Try turning on hardware acceleration, or open the page in another browser.';return}
+ const stage=$('#stage'),cv=R.domElement;R.setPixelRatio(Math.min(devicePixelRatio,2));stage.prepend(cv);
+ const scene=new T.Scene(),cam=new T.PerspectiveCamera(32,1,.1,400);scene.add(cam);
+ scene.add(new T.HemisphereLight(0xffffff,0xb07a78,.72));
+ const key=new T.DirectionalLight(0xffffff,.62);key.position.set(-3,6,5);cam.add(key);
+ const ctl=new T.OrbitControls(cam,cv);ctl.enableDamping=true;ctl.dampingFactor=.12;ctl.minDistance=.7;ctl.maxDistance=170;ctl.zoomSpeed=.9;
+ const mat=(c,o={})=>new T.MeshPhongMaterial({color:c,shininess:38,specular:0x2c2c2c,...o});
+ const mats={},groups={};
+ for(const k in PARTS){groups[k]=new T.Group();scene.add(groups[k]);mats[k]=[]}
+ const M=(part,c,o)=>{const m=mat(c,o);mats[part].push(m);return m};
+ const glow=(m,f)=>{m.onBeforeCompile=s=>{Object.assign(s.uniforms,U);s.vertexShader='varying vec3 vW;\n'+s.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\nvec4 w4=vec4(transformed,1.);\n#ifdef USE_INSTANCING\nw4=instanceMatrix*w4;\n#endif\nvW=(modelMatrix*w4).xyz;');s.fragmentShader='varying vec3 vW;uniform float uW,uA,uT;\n'+s.fragmentShader.replace('#include <dithering_fragment>','#include <dithering_fragment>\nfloat g='+f+';gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(.5,.16,1.),clamp(g,0.,1.)*.88);')};m.customProgramCacheKey=()=>f;return m};
+ // --- instancing: x = m*L + o, x-scale = a + b*L
+ const sets=[],X=new T.Matrix4(),P=new T.Vector3(),Q=new T.Quaternion(),Sc=new T.Vector3();
+ const inst=(part,geo,m,items)=>{const me=new T.InstancedMesh(geo,m,items.length);me.frustumCulled=false;me.userData.part=part;groups[part].add(me);sets.push({me,items});return me};
+ const fill=t=>{const{me,items}=t;t.dirty=false;items.forEach((i,n)=>{P.set(i.m*S.L+(i.o||0),i.y||0,i.z||0);Sc.set(i.a===undefined?1:Math.max(.001,i.a+(i.b||0)*S.L),1,1);const q=i.f?i.f(i):i.q;q?Q.copy(q):Q.identity();me.setMatrixAt(n,X.compose(P,Q,Sc))});me.instanceMatrix.needsUpdate=true};
+ const place=()=>{for(const t of sets)t.dirty=true},flush=()=>{for(const t of sets)if(t.dirty&&t.me.visible&&t.me.parent.visible)fill(t)};
+ const cyl=(r,len=1,seg=32,r2=r)=>new T.CylinderGeometry(r2,r,len,seg).rotateZ(-PI/2);
+ const tor=(r,t,a=8,b=40)=>new T.TorusGeometry(r,t,a,b).rotateY(PI/2);
+ const merge=gs=>{const p=[],n=[];for(let g of gs){if(g.index)g=g.toNonIndexed();p.push(...g.attributes.position.array);n.push(...g.attributes.normal.array)}const o=new T.BufferGeometry();o.setAttribute('position',new T.Float32BufferAttribute(p,3));o.setAttribute('normal',new T.Float32BufferAttribute(n,3));return o};
+ const range=(a,b)=>Array.from({length:b-a},(_,i)=>a+i);
+ const AI=1.6,THIN=2.2,HERO=7,SRH=5,RM=6.95,GAP=2.5;
+ // --- myofibrils: 19 in a hexagonal pack. Angle th: y=r sin, z=r cos
+ const W0=-15*PI/180,W1=120*PI/180,inW=t=>t>W0&&t<W1;
+ const fib=[];
+ for(let i=-2;i<3;i++)for(let j=-2;j<3;j++){if(Math.abs(i+j)>2)continue;const y=GAP*(i+j/2),z=GAP*j*.8660254,r=Math.hypot(y,z),th=Math.atan2(y,z),ring=Math.round(Math.max(Math.abs(i),Math.abs(j),Math.abs(i+j)));
+  const n=ring==0?HERO:ring==1?(inW(th)?3:4):(inW(th)?2:3);fib.push({y,z,r,th,ring,n,solid:ring?n:SRH})}
+ // --- solid, striated myofibrils
+ const dot=document.createElement('canvas');dot.width=dot.height=256;{const g=dot.getContext('2d');g.fillStyle='#c98a8f';g.fillRect(0,0,256,256);for(let i=-9;i<10;i++)for(let j=-9;j<10;j++){const x=128+22*(i+j/2),y=128+19*j;g.fillStyle='#8c1f3a';g.beginPath();g.arc(x,y,6,0,7);g.fill();g.fillStyle='#157a66';for(const s of[-1,1]){g.beginPath();g.arc(x,y+s*12.7,2.6,0,7);g.fill()}}}
+ const cap=M('fibril',0xffffff,{map:new T.CanvasTexture(dot)});
+ const A=[],I=[],H=[],Z=[],ML=[],E=[];
+ for(const f of fib){const b={y:f.y,z:f.z};for(const s of range(0,f.solid)){A.push({...b,m:s+.5,a:2*AI});I.push({...b,m:s+.25,o:-.8,a:-1.6,b:.5},{...b,m:s+.75,o:.8,a:-1.6,b:.5});H.push({...b,m:s+.5,a:-2*THIN,b:1});ML.push({...b,m:s+.5,a:.07})}
+  for(const s of range(0,f.solid+1))Z.push({...b,m:s,a:.09});E.push({...b,m:0,o:-.06,a:.03},{...b,m:f.solid,o:.06,a:.03})}
+ inst('fibril',cyl(1),M('fibril','#94435a'),A);inst('fibril',cyl(.985),M('fibril','#edc2b4'),I);inst('fibril',cyl(1.006),M('fibril','#b76b7c'),H);inst('fibril',cyl(1.012),M('fibril','#6d2a40'),ML);
+ for(const s of range(SRH+1,HERO+1))Z.push({m:s,a:.09});
+ inst('fibril',cyl(1.02),M('fibril','#7d3552'),Z);
+ {const c=cyl(.99);inst('fibril',c,[cap,cap,cap],E)}
+ // --- T-tubules and sarcoplasmic reticulum
+ const tr=[],ci=[],sa=[],si=[],link=[],pit=[];
+ for(const f of fib){const n=f.ring?f.n:SRH,b={y:f.y,z:f.z};
+  for(const s of range(0,n)){for(const d of[-AI,AI]){tr.push({...b,m:s+.5,o:d});for(const e of[-.33,.33])ci.push({...b,m:s+.5,o:d+e});
+    if(f.ring==2&&s<2&&!(s==1&&inW(f.th))){const r0=f.r+1.2,q=new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),PI/2-f.th);
+     link.push({m:s+.5,o:d,y:Math.sin(f.th)*r0,z:Math.cos(f.th)*r0,q,len:RM+.05-r0});pit.push({m:s+.5,o:d,y:Math.sin(f.th)*(RM+.01),z:Math.cos(f.th)*(RM+.01),q})}}
+   sa.push({...b,m:s+.5,a:2*AI-.7});if(s)si.push({...b,m:s,a:-2*AI-.7,b:1})}}
+ const ty=glow(M('ttubule',PARTS.ttubule.c),'max(uT,exp(-pow((length(vW.yz)-(6.95-(uW-vW.x)))/1.9,2.)))');
+ inst('ttubule',tor(1.215,.095),ty,tr);
+ for(const c of[0,1]){const ls=link.filter(l=>(l.len>1.1)==!!c);if(ls.length)inst('ttubule',new T.CylinderGeometry(.14,.1,ls[0].len,12).translate(0,ls[0].len/2,0),ty,ls)}
+ inst('ttubule',new T.TorusGeometry(.17,.06,8,20).rotateX(PI/2),ty,pit);
+ inst('ttubule',new T.CylinderGeometry(.14,.14,.03,16),M('ttubule','#4a2a12'),pit);
+ const sb=M('sr',PARTS.sr.c),sb2=M('sr','#62abe4');
+ inst('sr',tor(1.11,.125,9,40),sb,ci);
+ const net=(n,w)=>merge(range(0,n).map(i=>new T.TubeGeometry(new T.CatmullRomCurve3(range(0,17).map(k=>{const t=k/16,th=2*PI*(i+.5)/n+(i%2?1:-1)*(PI/n)*.86*Math.sin(t*PI*2*w-PI/2+PI/2);return new T.Vector3(t-.5,Math.sin(th)*1.085,Math.cos(th)*1.085)})),20,.052,6)));
+ inst('sr',net(16,1.5),sb2,sa);inst('sr',net(16,.5),sb2,si);
+ // --- sarcolemma: two leaflets with the lipid tails between; one stretch is cut open
+ const shell=(r0,r1,m)=>{const mk=(a0,a1,x0,len)=>{const s=new T.Shape();if(a1-a0>6.28){s.absarc(0,0,r1,0,2*PI);const h=new T.Path();h.absarc(0,0,r0,0,2*PI,true);s.holes.push(h)}else{s.absarc(0,0,r1,a0,a1,false);s.absarc(0,0,r0,a1,a0,true)}
+   const g=new T.ExtrudeGeometry(s,{depth:len,bevelEnabled:false,curveSegments:150}).rotateY(PI/2).translate(x0,0,0);const me=new T.Mesh(g,m);me.userData.part='sarcolemma';groups.sarcolemma.add(me);skins.push(me)};
+  mk(0,2*PI,-.02,1.02);mk(PI-W0,3*PI-W1,1,1)};
+ const skins=[];
+ shell(RM-.1,RM,glow(M('sarcolemma',PARTS.sarcolemma.c),'max(uA*.8,exp(-pow((vW.x-uW)/1.2,2.)))'));shell(RM-.24,RM-.1,M('sarcolemma','#fbe3b4'));shell(RM-.34,RM-.24,M('sarcolemma','#d97c62'));
+ // --- exposed filaments of the central myofibril
+ const D=.42,thick=[],thin=[];
+ for(let i=-4;i<5;i++)for(let j=-4;j<5;j++){const y=D*(i+j/2),z=D*j*.8660254;if(Math.hypot(y,z)<.86)thick.push([y,z]);
+  for(const a of[PI/6,PI/2]){const u=y+Math.cos(a)*D/Math.sqrt(3),v=z+Math.sin(a)*D/Math.sqrt(3);if(Math.hypot(u,v)<.8)thin.push([u,v])}}
+ const HQ=new T.Quaternion(),lin=(a,b,t)=>a+(b-a)*Math.max(0,Math.min(1,t)),sn=Math.sin;
+ const headQ=i=>{const reach=i.has&&i.x+.05>S.L/2-THIN;let a=reach&&i.bound?.42:1.12;
+  if(S.an){const c=(AN.cyc+i.c0)%1,t=!reach?1:c<.4?Math.asin(lin(sn(.6),sn(.15),c/.4)):c<.5?lin(.15,1,(c-.4)/.1):c<.85?1:lin(1,.6,(c-.85)/.15);a=1.12+(t-1.12)*AN.act}
+  a*=-i.side/2;const p=i.ph/2,sx=sn(p),cx=Math.cos(p),sz=sn(a),cz=Math.cos(a);return HQ.set(sx*cz,-sx*sz,cx*sz,cx*cz)};
+ const ex=range(SRH,HERO),tk=[],tl=[],tf=[],hd=[],flip=new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),PI);
+ const bead=d=>{const b=[];for(const k of range(0,33))for(const s of[0,PI])b.push(new T.IcosahedronGeometry(.037,d).translate(.05+k*.0657+(s?.033:0),Math.cos(k*.42+s)*.027,Math.sin(k*.42+s)*.027));return merge(b)};
+ const ax=new T.Vector3(1,0,0),az=new T.Vector3(0,0,1);
+ for(const s of ex){for(const[y,z]of thick){tk.push({m:s+.5,y,z});
+   for(const k of range(0,13))for(const side of[-1,1])for(const h of range(0,3)){const x=.2+k*.108,ph=PI/6+(h*2+k%2)*PI/3,y2=y+Math.cos(ph)*D/Math.sqrt(3),z2=z+Math.sin(ph)*D/Math.sqrt(3);
+    hd.push({m:s+.5,o:side*x,y:y+Math.cos(ph)*.045,z:z+Math.sin(ph)*.045,ty:y,tz:z,ph,side,x,has:Math.hypot(y2,z2)<.8,bound:(k*7+h*3+(side>0?1:0))%3!==0,c0:(k*.381+h*.27+(side>0?.5:0)+y*3+z*5+9)%1,f:headQ})}}
+  for(const[y,z]of thin){tl.push({m:s,o:THIN/2,y,z,a:THIN},{m:s+1,o:-THIN/2,y,z,a:THIN});tf.push({m:s,y,z},{m:s+1,y,z,q:flip})}}
+ const ma=M('actin',PARTS.actin.c),mm=M('myosin',PARTS.myosin.c);
+ const far=inst('actin',cyl(.042,1,8),ma,tl),near=inst('actin',bead(1),ma,tf),fine=inst('actin',bead(2),ma,tf);
+ const TMS=.75,TP=[0,PI].flatMap(q=>[3,10,17,24,31].map(u=>({x:.05+u*.0657,a:.42*u+q+.6}))),tq=new T.Quaternion(),tq2=new T.Quaternion(),tmQ=i=>{tq.setFromAxisAngle(ax,AN.tm*TMS);return i.q0?tq2.copy(flip).multiply(tq):tq};
+ const rg=tf.map(i=>({m:i.m,y:i.y,z:i.z,q0:i.q,f:tmQ}));
+ const tmy=inst('actin',merge([0,PI].map(q=>new T.TubeGeometry(new T.CatmullRomCurve3(range(0,34).map(u=>new T.Vector3(.04+u*.0657,Math.cos(.42*u+q+.6)*.061,Math.sin(.42*u+q+.6)*.061))),99,.0135,6))),M('actin','#f3d9a4'),rg);
+ const tro=inst('actin',merge(TP.flatMap(t=>[0,.035].map(e=>new T.IcosahedronGeometry(e?.019:.025,2).translate(t.x+e,Math.cos(t.a)*.073,Math.sin(t.a)*.073)))),M('actin','#6b3fb5'),rg);
+ const dots=inst('actin',merge(range(0,33).flatMap(k=>[0,PI].map(q=>new T.IcosahedronGeometry(.0125,1).translate(.05+k*.0657+(q?.033:0),Math.cos(k*.42+q+.6)*.053,Math.sin(k*.42+q+.6)*.053)))),M('actin','#ffe03b'),tf);
+ inst('myosin',merge([cyl(.06,2.7,12),cyl(.06,.25,12,.025).translate(1.475,0,0),cyl(.025,.25,12,.06).translate(-1.475,0,0)]),mm,tk);
+ const one=(a,d)=>merge([new T.CylinderGeometry(.013,.015,.09,6).translate(0,.045,0),new T.IcosahedronGeometry(.034,d).scale(.95,1.35,.85).translate(0,.105,0)]).rotateX(a);
+ const front=(a,y)=>a.slice().sort((p,q)=>(q[1]-Math.abs(q[0]-y)*1.2)-(p[1]-Math.abs(p[0]-y)*1.2))[0],thick0=front(thick,0),thin0=thin.slice().sort((p,q)=>Math.hypot(p[0]-thick0[0]-.21,p[1]-thick0[1]-.12)-Math.hypot(q[0]-thick0[0]-.21,q[1]-thick0[1]-.12))[0];
+ const ang=Math.atan2(thin0[1]-thick0[1],thin0[0]-thick0[0]);
+ const hi=hd.map((i,n)=>[i,n]).filter(([i])=>i.m===SRH+.5&&i.side>0&&i.ty===thick0[0]&&i.tz===thick0[1]&&Math.cos(i.ph-ang)>.99).sort((a,b)=>Math.abs(a[0].x-1.15)-Math.abs(b[0].x-1.15))[0][1],hd1=hd.splice(hi,1);hd1[0].c0=.7;hd1[0].bound=true;
+ const hp=L=>{const h=hd1[0],v=new T.Vector3(0,.115,0).applyQuaternion(headQ(h));return[5.5*L+h.o+v.x,h.y+v.y,h.z+v.z+.03]};
+ const mh=M('myosin','#ee7488'),mHero=M('myosin','#ee7488'),hc=inst('myosin',merge([one(.2,1),one(-.2,1)]),mh,hd),hf=inst('myosin',merge([one(.2,2),one(-.2,2)]),mh,hd);inst('myosin',merge([one(.2,3),one(-.2,3)]),mHero,hd1);
+ inst('fibril',tor(.93,.03,6,48),M('fibril','#6d2a40'),ex.map(s=>({m:s+.5})));
+ // --- labels: [text, part, position, nearest, farthest camera distance, side]
+ const V=(x,y,z)=>new T.Vector3(x,y,z),on=(th,r,x)=>V(x,Math.sin(th)*r,Math.cos(th)*r);
+ const LB=[
+  ['Sarcolemma','sarcolemma',L=>on(1.1,RM,.5*L),9,200,-1,-1],
+  ['T-tubule opening','ttubule',L=>on(fib.filter(f=>f.ring==2&&f.th>.3&&f.th<1.3)[0].th,RM,.5*L+AI),7,40,1,-1],
+  ['Cut edge: two lipid layers','sarcolemma',L=>on(W1,RM-.17,1.7*L),5,38,-1,-1],
+  ['Myofibril','fibril',L=>V(4*L-.7,2.5,0),22,200,1,-1],
+  ['Sarcoplasmic reticulum','sr',L=>V(4.5*L,.75,.8),3.5,200,1,-1],
+  ['Terminal cisterna','sr',L=>V(4.5*L+AI+.33,.9,.85),2.5,20,1,-1],
+  ['T-tubule','ttubule',L=>V(4.5*L+AI,-.75,1.05),2.5,200,-1,1],
+  ['Terminal cisterna','sr',L=>V(4.5*L+AI-.33,.85,.9),2.5,20,-1,-1],
+  ['Myosin','myosin',L=>V(5.5*L+.3,.0,.9),2.6,200,1,1],
+  ['Actin','actin',L=>V(6*L-.5,.5,.85),2.6,200,1,-1],
+  ['Z-disc','fibril',L=>V(6*L,-.9,.45),3,60,1,1],
+  ['M-line','fibril',L=>V(5.5*L,.93,0),3,26,-1,-1],
+  ['Myosin head','myosin',L=>V(...hp(L,0)),.5,2.6,-1,-1],
+  ['Myosin backbone','myosin',L=>V(5.5*L+1.0,thick0[0],thick0[1]+.06),.5,2.6,-1,1],
+  ['Actin unit','actin',L=>V(5.5*L+1.32,thin0[0],thin0[1]+.06),.5,2.6,1,-1],
+  // contraction sequence: last entry lists the steps that show the label
+  ['Outside: mostly sodium (Na⁺)','sarcolemma',L=>V(L,RM+.5,-.9),0,0,1,-1,[0,1,2],'#2f6fed'],
+  ['Inside: mostly potassium (K⁺)','sarcolemma',L=>V(L+.3,RM-.62,.95),0,0,-1,1,[0,1,2],'#17a34a'],
+  [()=>'Sodium channel: '+(S.G>1.12&&S.G<1.88?'open':S.G>=1.88&&S.G<2.8?'inactivated':'closed'),'sarcolemma',L=>V(L+.12,RM-.02,-.62),0,0,1,-1,[0,1,2],'#2f6fed'],
+  [()=>'Potassium channel: '+(S.G>2.1&&S.G<2.92?'open':'closed'),'sarcolemma',L=>V(L+.12,RM-.36,.1),0,0,1,1,[0,1,2],'#17a34a'],
+  ['Sodium–potassium pump','sarcolemma',L=>V(L+.12,RM-.05,.85),0,0,-1,-1,[0,1,2],'#b58bd6'],
+  ['Sarcolemma','sarcolemma',L=>on(1.1,RM,.5*L),0,0,-1,-1,[3]],['T-tubule','ttubule',L=>{const f=fib.filter(f=>f.ring==2&&inW(f.th)).sort((a,b)=>Math.abs(a.th-.55)-Math.abs(b.th-.55))[0];return on(.7,1.3,1.5*L+AI).add(V(0,f.y,f.z))},0,0,1,-1,[3]],
+  ['T-tubule','ttubule',L=>on(.75,1.31,4.5*L+AI),0,0,1,-1,[4]],['Terminal cisterna, storing calcium','sr',L=>on(.45,1.235,4.5*L+AI+.36),0,0,1,-1,[4]],
+  ['Voltage sensor (dihydropyridine receptor)','ttubule',L=>on(2*PI/22+.45,1.25,4.5*L+AI-.11),0,0,-1,-1,[4],'#c2410c'],['Ryanodine receptor','sr',L=>on(.45-2*PI/22,1.21,4.5*L+AI-.18),0,0,-1,1,[4],'#26439c'],
+  ['Triad','sr',L=>V(4.5*L+AI,1.1,.75),0,0,-1,-1,[5]],['Z-disc','fibril',L=>V(5*L,-.95,.4),0,0,1,1,[5,9]],['Calcium (Ca²⁺)','sr',L=>V(5*L+.5,.45,.75),0,0,1,-1,[5],'#ff7a1a'],
+  ['Troponin with calcium','actin',L=>trp(L,.1),0,0,1,-1,[6],'#ff7a1a'],['Tropomyosin','actin',L=>tmp(L),0,0,-1,-1,[6],'#f3d9a4'],['Myosin head, waiting','myosin',L=>V(...hp(L)),0,0,-1,1,[6]],
+  [()=>'Nucleotide: '+AN.nuc(),'myosin',L=>V(...hp(L)),0,0,-1,-1,[7],'#ffc21a'],['Actin, sliding towards the M-line','actin',L=>V(6*L-1.36,thin0[0],thin0[1]+.06),0,0,1,-1,[7]],['Myosin backbone','myosin',L=>V(5.5*L+1.0,thick0[0],thick0[1]+.06),0,0,-1,1,[7]],
+  ['Z-disc','fibril',L=>V(5*L,.95,.3),0,0,1,-1,[8]],['Z-disc','fibril',L=>V(6*L,.95,.3),0,0,-1,-1,[8]],['M-line','fibril',L=>V(5.5*L,.93,0),0,0,1,-1,[8]],['Myosin','myosin',L=>V(5.5*L+.5,-.1,.88),0,0,1,1,[8]],['Actin','actin',L=>V(5*L+.4,-.2,.75),0,0,-1,1,[8]],
+  ['Calcium pumps','sr',L=>V(4.5*L+.7,.75,.85),0,0,-1,-1,[9],'#c4a1f0'],['Ryanodine receptors closed','sr',L=>V(4.5*L+AI+.18,1.0,.62),0,0,1,-1,[9],'#26439c']];
+ const trp=L=>{const t=TP.filter(t=>1).map(t=>({x:6*L-t.x,a:t.a+AN.tm*TMS})).map(t=>[t.x,thin0[0]+Math.cos(t.a)*.075,thin0[1]-Math.sin(t.a)*.075]).sort((p,q)=>(Math.abs(p[0]-5.5*L-1.35)-p[2]*2)-(Math.abs(q[0]-5.5*L-1.35)-q[2]*2))[0];return V(...t)};
+ const tmp=L=>{let b=null;for(let u=12;u<33;u+=.5)for(const q of[0,PI]){const a=.42*u+q+.6+AN.tm*TMS,x=6*L-.04-u*.0657,z=thin0[1]-Math.sin(a)*.061,k=z*3-Math.abs(x-5.5*L-1.0);if(!b||k>b[0])b=[k,x,thin0[0]+Math.cos(a)*.061,z]}return V(b[1],b[2],b[3])};
+ const NS='http://www.w3.org/2000/svg',svg=document.createElementNS(NS,'svg'),box=$('#labels');box.append(svg);
+ const lbs=LB.map(([t,part,pos,lo,hi,sx,sy,st,col])=>{const b=document.createElement('button');b.textContent=typeof t=='function'?'':t;b.style.setProperty('--c',col||PARTS[part].c);b.onclick=()=>S.an||select(part);const l=document.createElementNS(NS,'line'),c=document.createElementNS(NS,'circle');c.setAttribute('r',3);svg.append(l,c);box.append(b);return{t,st,part,pos,lo,hi,sx,sy,b,l,c,w:0}});
+ const drawLabels=()=>{const w=stage.clientWidth,h=stage.clientHeight,used=[],bot=(S.an?$('#play'):$('#views')).offsetHeight+6,cs=Math.floor(S.G);
+  for(const k of lbs){const p=k.pos(S.L),d=p.distanceTo(cam.position);let show=S.lab&&(S.an?!!k.st&&k.st.includes(cs):!k.st&&S.on[k.part]&&d>k.lo&&d<k.hi);
+   if(show&&typeof k.t=='function'){const x=k.t();if(x!==k.b.textContent){k.b.textContent=x;k.w=0}}
+   if(show){p.project(cam);const x=(p.x+1)/2*w,y=(1-p.y)/2*h;show=p.z<1&&x>8&&x<w-8&&y>60&&y<h-bot;
+    if(show){const bw=k.w||(k.b.style.display='',k.w=k.b.offsetWidth),bh=28;let ok=false;
+     for(const[ex,ey]of[[k.sx,k.sy],[-k.sx,k.sy],[k.sx,-k.sy],[-k.sx,-k.sy]])for(const g of[44,78,112]){if(ok)break;const bx=Math.max(8,Math.min(w-bw-8,ex>0?x+g*.6:x-g*.6-bw)),by=ey>0?y+g:y-g-bh;
+      if(by<74||by+bh>h-bot||(bx+bw>w-72&&by<124)||used.some(u=>bx<u[0]+u[2]+6&&bx+bw+6>u[0]&&by<u[1]+bh+6&&by+bh+6>u[1]))continue;
+      ok=true;used.push([bx,by,bw]);k.b.style.transform=`translate(${bx}px,${by}px)`;const tx=Math.max(bx,Math.min(bx+bw,x));for(const[a,v]of[['x1',x],['y1',y],['x2',tx],['y2',ey>0?by:by+bh]])k.l.setAttribute(a,v);k.c.setAttribute('cx',x);k.c.setAttribute('cy',y)}
+     show=ok}}
+   const v=show?'':'none';k.b.style.display=k.l.style.display=k.c.style.display=v}};
+ // --- views
+ const VIEWS=[['Whole fibre',L=>V(3.45*L,0,0),L=>[7.3*L,17],[.3,.36,1]],
+  ['Membrane',L=>V(1.35*L,3.4,2.6),()=>[13,10],[.55,.62,1]],
+  ['Triad',L=>V(4.5*L+AI-.2,0,.6),()=>[5,3.7],[.2,.3,1]],
+  ['Sarcomere',L=>V(5.5*L,0,0),L=>[1.2*L,3.4],[.1,.25,1]],
+  ['Cross-bridges',L=>V(5.5*L+1.12,(thick0[0]+thin0[0])/2,thick0[1]),()=>[.95,.62],[.06,.1,1]]];
+ const calm=matchMedia('(prefers-reduced-motion:reduce)');let fly=null,raf=0;
+ const go=(tgt,pos)=>{if(calm.matches){ctl.target.copy(tgt);cam.position.copy(pos);kick();return}fly={t0:performance.now(),a:ctl.target.clone(),b:tgt,oa:cam.position.clone().sub(ctl.target),ob:pos.clone().sub(tgt)};kick()};
+ const pose=i=>poseOf(VIEWS[i].slice(1)),poseOf=([t,s,d])=>{const[w,h]=s.call?s(S.L):s,tg=t(S.L),k=Math.tan(16*PI/180),dist=Math.max(h/2/k,w/2/k/cam.aspect)*1.04;return[tg,tg.clone().add(V(...d).normalize().multiplyScalar(dist))]};
+ const mark=()=>$('#views').querySelectorAll('button').forEach((b,i)=>b.setAttribute('aria-pressed',i===S.view));
+ const view=i=>{S.view=i;mark();select(['sarcolemma','ttubule','sr','fibril','myosin'][i]);go(...pose(i))};
+ const leave=()=>{fly=null;if(S.view>=0){S.view=-1;mark()}};
+ $('#views').innerHTML=VIEWS.map(v=>`<button>${v[0]}</button>`).join('');
+ $('#views').onclick=e=>{const b=e.target.closest('button');if(b)view([...b.parentNode.children].indexOf(b))};
+ const zoom=f=>{const o=(fly?fly.ob:cam.position.clone().sub(ctl.target)).clone(),t=(fly?fly.b:ctl.target).clone();o.setLength(Math.max(ctl.minDistance,Math.min(ctl.maxDistance,o.length()*f)));leave();go(t,t.clone().add(o))};
+ $('#zin').onclick=()=>zoom(.62);$('#zout').onclick=()=>zoom(1.6);
+ const frame=now=>{raf=0;let more=tick(now)&&AN.play;
+  if(fly){const t=Math.min(1,(now-fly.t0)/1100),e=t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2,la=fly.oa.length(),lb=fly.ob.length();ctl.target.lerpVectors(fly.a,fly.b,e);
+   cam.position.copy(fly.oa).normalize().lerp(fly.ob.clone().normalize(),e).normalize().multiplyScalar(la*Math.pow(lb/la,e)).add(ctl.target);if(t<1)more=true;else fly=null}
+  render();if(more)kick()};
+ const kick=()=>{if(!raf)raf=requestAnimationFrame(frame)};
+ const render=()=>{ctl.update();const d=cam.position.distanceTo(ctl.target);cam.near=Math.max(.02,d*.03);cam.far=d+90;cam.updateProjectionMatrix();cam.updateMatrixWorld();fine.visible=hf.visible=d<4;hc.visible=!hf.visible;tmy.visible=tro.visible=d<9;dots.visible=d<4;near.visible=d<22&&d>=4;far.visible=d>=22;$('#head').classList.toggle('in',S.view!==0);flush();R.render(scene,cam);drawLabels()};
+ ctl.addEventListener('change',kick);ctl.addEventListener('start',leave);
+ // --- picking
+ const ray=new T.Raycaster(),pick=e=>{const r=cv.getBoundingClientRect();ray.setFromCamera(new T.Vector2((e.clientX-r.left)/r.width*2-1,1-(e.clientY-r.top)/r.height*2),cam);
+  const ms=[];for(const k in groups)if(groups[k].visible)ms.push(...groups[k].children.filter(m=>m.visible));return ray.intersectObjects(ms)[0]};
+ let dn=null;cv.addEventListener('pointerdown',e=>{dn=[e.clientX,e.clientY]});
+ cv.addEventListener('click',e=>{if(S.an||!dn||Math.hypot(e.clientX-dn[0],e.clientY-dn[1])>5)return;const h=pick(e);if(h)select(h.object.userData.part)});
+ cv.addEventListener('dblclick',e=>{const h=pick(e);if(!h)return;leave();const o=cam.position.clone().sub(ctl.target);o.setLength(Math.max(ctl.minDistance,o.length()*.4));go(h.point.clone(),h.point.clone().add(o))});
+ // --- panel
+ $('#parts').innerHTML=Object.entries(PARTS).map(([k,p])=>`<div class="row" data-k="${k}" style="--c:${p.c}"><button><i></i>${p.n}</button><label><input type="checkbox" id="show-${k}" aria-label="Show ${p.n}"></label></div>`).join('');
+ const select=k=>{S.sel=k;for(const r of document.querySelectorAll('.row'))r.classList.toggle('sel',r.dataset.k===k);$('#info h2').textContent=PARTS[k].n;$('#info p').textContent=PARTS[k].d;
+  for(const q in mats)for(const m of mats[q])m.emissive.copy(m.color).multiplyScalar(q===k?.22:0);kick()};
+ const shows=()=>{for(const k in PARTS){groups[k].visible=S.on[k];$('#show-'+k).checked=S.on[k]}kick()};
+ $('#parts').onclick=e=>{const b=e.target.closest('button');if(b)select(b.parentNode.dataset.k)};
+ $('#parts').onchange=e=>{S.on[e.target.closest('.row').dataset.k]=e.target.checked;shows()};
+ $('#lab').checked=S.lab;$('#lab').onchange=e=>{S.lab=e.target.checked;kick()};
+ const length=()=>{const u=S.L/2,f=x=>Math.max(0,x).toFixed(2)+' µm';$('#len').value=u;$('#lenv').textContent=f(u);
+  $('#bands').innerHTML=[['A-band',1.6],['I-band',u-1.6],['H-zone',u-2.2],['Filament overlap, each half',Math.min(.8,1.1+.8-u/2)]].map(([a,b])=>`<div><dt>${a}</dt><dd>${f(b)}</dd></div>`).join('');
+  place();for(const m of skins)m.scale.x=S.L};
+ $('#len').oninput=e=>{const old=S.L;S.L=e.target.value*2;length();
+  if(S.view>=0&&!fly){const[t,p]=pose(S.view);ctl.target.copy(t);cam.position.copy(p)}else if(!fly){const dx=ctl.target.x*(S.L/old-1);ctl.target.x+=dx;cam.position.x+=dx}kick()};
+ const size=()=>{const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;R.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();if((S.view>=0||S.an)&&!fly){const[t,p]=S.an&&AN.step>=0?poseOf(SV[AN.step]):pose(Math.max(0,S.view));ctl.target.copy(t);cam.position.copy(p)}render()};
+ // ===== contraction sequence: everything is a function of S.G (step + progress) =====
+ const sm=(a,b,x)=>{x=Math.max(0,Math.min(1,(x-a)/(b-a)));return x*x*(3-2*x)},mix=(a,b,t)=>a+(b-a)*t,fr=x=>x-Math.floor(x),rnd=(s=>()=>(s=(s*16807)%2147483647)/2147483647)(4242);
+ const X0=L=>4.5*L+AI,hero=hd1[0],NA='#2f6fed',KA='#17a34a',CA='#ff7a1a';
+ const pts=(n,g,c,o)=>{const me=new T.InstancedMesh(g,mat(c,o),n);me.frustumCulled=false;me.visible=false;scene.add(me);return me};
+ const V1=new T.Vector3(1,1,1),QI=new T.Quaternion();
+ const put=(me,i,p,s=1,q=QI)=>{V1.set(s,s,s);me.setMatrixAt(i,X.compose(p,q,V1));me.instanceMatrix.needsUpdate=true};
+ const ball=r=>new T.IcosahedronGeometry(r,2);
+ // membrane patch at the top of the cut edge: x = L, y is outward
+ const TOP=RM,MID=RM-.17;
+ const naI=pts(25,ball(.052),NA),kI=pts(25,ball(.062),KA),pI=pts(3,ball(.052),NA),pK=pts(2,ball(.062),KA);
+ const sub=merge([new T.CylinderGeometry(.075,.075,.4,12),ball(.075).translate(0,.2,0),ball(.075).translate(0,-.2,0)]);
+ const chNa=pts(4,sub,'#6d8fe8',{transparent:true,opacity:.72}),chK=pts(4,sub,'#5fbf7d',{transparent:true,opacity:.72}),pump=pts(2,merge([ball(.16).scale(.8,1.5,.62)]),'#b58bd6',{transparent:true,opacity:.75});
+ const ZN=-.62,ZK=.1,ZP=.85;
+ const out=()=>[mix(-.35,.4,rnd()),mix(.14,.62,rnd()),mix(-1.2,1.25,rnd())],inn=()=>[mix(.08,.5,rnd()),-mix(.42,.7,rnd()),mix(-1.2,1.25,rnd())];
+ const ions=n=>range(0,n).map(i=>({o:out(),i:inn(),j:rnd()*6})),naD=ions(25),kD=ions(25);
+ const at=(a,L,j,g)=>V(L+a[0]+.02*Math.sin(g*9+j),TOP+a[1]+.02*Math.cos(g*11+j*2),a[2]+.02*Math.sin(g*8+j*3));
+ const through=(a,b,z,u,L,j,g)=>{const p=at(a,L,j,g),q=at(b,L,j,g),s=a[1]>b[1]?1:-1,m0=V(L+.06,MID+s*.3,z),m1=V(L+.06,MID-s*.3,z);return u<.4?p.lerp(m0,sm(0,.4,u)):u<.6?m0.lerp(m1,(u-.4)/.2):m1.lerp(q,sm(.6,1,u))};
+ // triad proteins around the central myofibril
+ const NT=22,quad=(r,d)=>merge([[1,1],[1,-1],[-1,1],[-1,-1]].map(([a,b])=>ball(r).translate(0,a*d,b*d)));
+ const ryr=pts(NT*2,quad(.046,.04),'#26439c'),dhp=pts(NT*2,quad(.027,.028),'#c2410c');
+ // calcium pumps sit on the thin tubules of the reticulum
+ const PU=range(0,16).flatMap(i=>range(0,7).map(k=>{const t=.11+k*.13;return{t,th:2*PI*(i+.5)/16+(i%2?1:-1)*(PI/16)*.86*Math.sin(t*PI*3)}})),pu=pts(PU.length,ball(.045),'#e9d5ff');
+ // calcium: each ion has a triad origin, a troponin site and a pump
+ const NC=240,ca=pts(NC,ball(.03),CA),h0=thin.indexOf(thin0);
+ const CD=range(0,NC).map(i=>{const a=(rnd()-.35)*2.6+PI/2*.3;return{th:i%3?a:rnd()*6.28,sd:rnd()<.5?-1:1,a:rnd(),b:rnd(),c:rnd(),n:i<10?h0:Math.floor(rnd()*thin.length),h:i<10?1:rnd()<.5?0:1,k:i<10?i:Math.floor(rnd()*10),p:PU[Math.floor(rnd()*PU.length)]}});
+ const site=(c,L)=>{const t=TP[c.k],a=t.a+AN.tm*TMS,[y,z]=thin[c.n],r=.1;return c.h?V(6*L-t.x,y+r*Math.cos(a),z-r*Math.sin(a)):V(5*L+t.x,y+r*Math.cos(a),z+r*Math.sin(a))};
+ const store=(c,L,g)=>on(c.th+.03*Math.sin(g*7+c.a*9),1.11+(c.b-.5)*.13,X0(L)+c.sd*.33+(c.c-.5)*.12);
+ const cloud=(c,L,g)=>site(c,L).add(V((c.a-.5)*.4+.03*Math.sin(g*8+c.b*9),(c.b-.5)*.36+.03*Math.cos(g*9+c.a*9),(c.c-.5)*.36+.03*Math.sin(g*7+c.c*9)));
+ const path=(ps,u)=>{const n=ps.length-1,i=Math.min(n-1,Math.floor(u*n));return ps[i].clone().lerp(ps[i+1],u*n-i)};
+ // depolarisation is painted on the membrane and T-tubules by their shaders
+ const heroState=c=>c<.08?['Phosphate leaves','ADP',1]:c<.32?['Power stroke','ADP',2]:c<.4?['ADP leaves, head still bound','none',3]:c<.5?['ATP binds and the head lets go','ATP',4]:c<.85?['ATP is split and the head re-cocks','ADP + phosphate',5]:['Head binds actin','ADP + phosphate',0];
+ const STEPS=[
+  {t:'Resting membrane',s:6,d:'At rest the inside of the fibre is about 80 mV negative to the outside. Sodium (Na⁺) is concentrated outside and potassium (K⁺) inside. The sodium–potassium pump maintains this, moving three Na⁺ out and two K⁺ in for each adenosine triphosphate (ATP) it splits.',now:()=>'Voltage-gated sodium and potassium channels are closed.'},
+  {t:'Depolarisation: sodium enters',s:7,d:'The end-plate potential, or current from the neighbouring membrane, brings the sarcolemma to threshold. Voltage-gated sodium channels open and Na⁺ rushes in down its concentration and electrical gradients. The membrane potential swings from negative to positive.',now:p=>p<.2?'Membrane reaches threshold.':p<.8?'Sodium channels open and Na⁺ flows in.':'Sodium channels inactivate.'},
+  {t:'Repolarisation: potassium leaves',s:7,d:'Sodium channels inactivate and voltage-gated potassium channels open. K⁺ leaves, making the inside negative again. Chloride conductance, which is high in skeletal muscle, also helps hold the membrane near rest. Only a tiny fraction of the ions move with each action potential.',now:p=>p<.85?'K⁺ flows out and the potential falls.':'Potassium channels close at rest.'},
+  {t:'Spread into the T-tubules',s:8,d:'The action potential travels along the sarcolemma and turns inward down every T-tubule, so myofibrils in the centre of the fibre are activated almost together with those at the edge. Violet marks depolarised membrane.',now:p=>p<.4?'The wave moves along the sarcolemma.':'The wave moves inward through the T-tubules.'},
+  {t:'Voltage sensing at the triad',s:7,d:'Dihydropyridine receptors in the T-tubule membrane change shape when it depolarises. In skeletal muscle they are mechanically coupled to the ryanodine receptors of the sarcoplasmic reticulum and pull them open. Calcium does not need to enter from outside.',now:p=>p<.35?'The depolarisation reaches the triad.':p<.6?'Voltage sensors (orange) shift.':'Ryanodine receptors (blue) open.'},
+  {t:'Calcium release',s:8,d:'Calcium (Ca²⁺) stored in the terminal cisternae flows through the open ryanodine receptors. Its concentration around the myofibrils rises steeply within milliseconds.',now:p=>p<.3?'Ca²⁺ leaves the terminal cisternae.':'Ca²⁺ spreads among the filaments.'},
+  {t:'Calcium switches on actin',s:8,d:'Ca²⁺ binds to troponin C on the thin filament. Troponin then lets tropomyosin roll across the actin surface, uncovering the sites where myosin binds (yellow dots).',now:p=>p<.5?'Ca²⁺ binds to troponin.':p<.85?'Tropomyosin rolls aside.':'Myosin-binding sites are uncovered.'},
+  {t:'Cross-bridge cycle',s:18,d:'A myosin head binds actin, releases phosphate and swings, pulling the thin filament towards the M-line. It then releases adenosine diphosphate (ADP). A new ATP must bind before it can let go, and splitting that ATP re-cocks the head. Follow the yellow head through two cycles.',now:()=>heroState(fr(AN.cyc+hero.c0))[0]+'.'},
+  {t:'The sarcomere shortens',s:8,d:'Many heads cycling out of step keep pulling both sets of thin filaments inward. The Z-discs move closer, and the I-band and H-zone narrow. The filaments themselves, and so the A-band, stay the same length.',now:()=>`Sarcomere length ${(S.L/2).toFixed(2)} µm.`},
+  {t:'Relaxation',s:10,d:'Once the action potentials stop, ryanodine receptors close. Calcium pumps on the sarcoplasmic reticulum (pale violet) move Ca²⁺ back in, two ions for each ATP. Ca²⁺ leaves troponin, tropomyosin covers the sites again and the heads release. The muscle then lengthens by passive recoil or an outside pull.',now:p=>p<.4?'Ca²⁺ leaves troponin and cross-bridges detach.':p<.75?'Ca²⁺ is pumped back into the sarcoplasmic reticulum.':'The sarcomere returns to its starting length.'}];
+ const mem=[L=>V(L,MID-.02,0),[2.75,1.75],[1,.2,.22]],xb=[L=>V(5.5*L+hero.o+.02,(thick0[0]+thin0[0])/2,thick0[1]+.05),[.78,.52],[.05,.1,1]];
+ const SV=[mem,mem,mem,[L=>V(1.35*L,1.6,1.5),[14.5,13.5],[.6,.55,1]],[L=>on(.45,1.17,X0(L)),[1.25,.85],[.12,.42,1]],[L=>V(X0(L)+1.05,0,.6),[4.5,3.1],[.15,.28,1]],xb,xb,[L=>V(5.5*L,0,0),[6.6,3.6],[.1,.25,1]],[L=>V(X0(L)+.75,0,.6),[6.6,3.6],[.12,.28,1]]];
+ const vm=G=>G<1?-80:G<2?mix(-80,30,sm(.2,.95,G-1)):G<3?mix(30,-80,sm(.04,.8,G-2)):-80;
+ const cac=G=>sm(5.05,5.7,G)*(1-sm(9.1,9.75,G)),force=G=>sm(7.05,8.3,G)*(1-sm(9.12,9.6,G));
+ const LEN=G=>G<7?5.6:G<8?5.6-.62*(G-7):G<9?4.98-.58*(G-8):mix(4.4,5.6,sm(.5,.95,G-9));
+ const apply=()=>{const G=S.G,s=Math.min(9,Math.floor(G)),p=G-s,L=LEN(G),g=G*6;
+  AN.tm=G<6?0:G<7?sm(.5,.85,p):G<9?1:1-sm(.1,.4,p);AN.act=G<7?0:G<8?sm(0,.04,p):G<9?1:1-sm(.1,.42,p);AN.cyc=G<9?(5.6-L)/2/.155:(5.6-4.4)/2/.155;
+  if(s!==9&&L!==S.L||s===9||AN.last!==s){S.L=L;length()}else if(s===6)place();
+  AN.last=s;
+  const v=vm(G),dp=s==1||s==2?Math.max(0,(v+60)/90):0;
+  U.uA.value=dp;U.uW.value=s==3?mix(-2.5,2*L+10,p):-99;U.uT.value=s==4?sm(.02,.3,p):s==5?1-sm(.1,.4,p):0;
+  const m=s<3;for(const o of[naI,kI,chNa,chK,pump])o.visible=m;pI.visible=pK.visible=s==0;
+  if(m){naD.forEach((d,i)=>{let q;if(i>21)q=at(d.i,L,d.j,g);else if(i<9&&s>0){const u=s>1?1:sm(0,1,(p-.2-i*.05)/.22);q=through(d.o,d.i,ZN,u,L,d.j,g)}else q=at(d.o,L,d.j,g);put(naI,i,q)});
+   kD.forEach((d,i)=>{let q;if(i>21)q=at(d.o,L,d.j,g);else if(i<9&&s==2)q=through(d.i,d.o,ZK,sm(0,1,(p-.15-i*.06)/.22),L,d.j,g);else q=at(d.i,L,d.j,g);put(kI,i,q)});
+   const oN=s==1?sm(.12,.22,p)*(1-sm(.82,.92,p)):0,oK=s==2?sm(.08,.18,p)*(1-sm(.85,.97,p)):0;
+   for(const[me,z,o]of[[chNa,ZN,oN],[chK,ZK,oK]])range(0,4).forEach(i=>{const a=PI/4+i*PI/2,r=mix(.095,.165,o);put(me,i,V(L+.06+Math.cos(a)*r,MID,z+Math.sin(a)*r))});
+   put(pump,0,V(L+.06,MID,ZP-.085));put(pump,1,V(L+.06,MID,ZP+.085));
+   if(!s){const q=fr(p*2),w=V(L+.2,MID,ZP);range(0,3).forEach(i=>{const a=V(L+.3,MID-.45-i*.04,ZP-.16+i*.16),b=V(L+.3,MID+.42+i*.05,ZP-.16+i*.16),c=w.clone().add(V(.02,(i-1)*.09,(i%2-.5)*.1));put(pI,i,q<.25?a.lerp(c,sm(0,.25,q)):c.lerp(b,sm(.35,.55,q)),sm(0,.05,q)*(1-sm(.6,.68,q))+.001)});
+     range(0,2).forEach(i=>{const a=V(L+.3,MID+.45,ZP-.1+i*.2),b=V(L+.3,MID-.45,ZP-.1+i*.2),c=w.clone().add(V(.02,(i-.5)*.1,0));put(pK,i,q<.75?a.lerp(c,sm(.6,.74,q)):c.lerp(b,sm(.78,.94,q)),sm(.55,.6,q)*(1-sm(.95,1,q))+.001)})}}
+  const tr=s==4||s==5||s==9,op=s==4?sm(.55,.85,p):s==5?1:0,sv=s==4?sm(.32,.58,p):s==5?1:0;ryr.visible=dhp.visible=tr;
+  if(tr){ryr.material.color.set('#26439c').lerp(new T.Color('#5ad1ff'),op);dhp.material.color.set('#b23a0a').lerp(new T.Color('#ff8a3d'),sv);
+   range(0,NT).forEach(i=>[-1,1].forEach((d,j)=>{const th=i*2*PI/NT+.45,q=new T.Quaternion().setFromAxisAngle(ax,PI/2-th);put(ryr,i*2+j,on(th,1.18,X0(L)+d*.175),1+.24*op,q);put(dhp,i*2+j,on(th,1.225,X0(L)+d*(.098+.022*sv)),1,q)}))}
+  sb.transparent=s==4||s==5||s==9;sb.opacity=sb.transparent?.34:1;sb.depthWrite=!sb.transparent;sb.needsUpdate=AN.sbt!==sb.transparent;AN.sbt=sb.transparent;
+  pu.visible=s==9;if(pu.visible)PU.forEach((u,i)=>put(pu,i,on(u.th,1.14,4.5*L+(u.t-.5)*(2*AI-.7)),1+.18*Math.sin(G*60+i)*(cac(G)>.05)));
+  ca.visible=s>=4;if(ca.visible)CD.forEach((c,i)=>{let q;const x=X0(L);
+   if(s==4)q=store(c,L,g);
+   else if(s==5){const u=(p-.04-.4*c.a)/.5;q=u<=0?store(c,L,g):u<.16?store(c,L,g).lerp(on(c.th,1.18,x+c.sd*.175),u/.16):path([on(c.th,1.18,x+c.sd*.175),on(c.th,1.38,x+c.sd*.2),on(c.th+(c.b-.5)*.5,1.22,5*L+.12),cloud(c,L,g)],sm(0,1,(u-.16)/.84))}
+   else if(s==6)q=cloud(c,L,g).lerp(site(c,L),sm(.08+.2*c.b,.28+.2*c.b,p));
+   else if(s<9)q=site(c,L);
+   else{const u=(p-.06-.3*c.a)/.52;q=u<=0?site(c,L):u>=1?store(c,L,g):path([site(c,L),on(c.th+(c.b-.5)*.5,1.22,5*L+.12),on(c.p.th,1.3,4.5*L+(c.p.t-.5)*2.7),on(c.p.th,1.09,4.5*L+(c.p.t-.5)*2.7),store(c,L,g)],u)}
+   put(ca,i,q)});
+  mHero.color.set(s==7?'#ffc21a':'#ee7488');
+  $('#now').textContent=STEPS[s].now(p);$('#pos').value=G;
+  const cx=70+G*23;for(const e of document.querySelectorAll('.cur')){e.setAttribute('x1',cx);e.setAttribute('x2',cx)}
+ };
+ const anchor=()=>SV[Math.min(9,Math.floor(S.G))][0](S.L);
+ const enter=(s,quick)=>{AN.step=s;const b=$('#steps').children;[...b].forEach((e,i)=>i===s?e.setAttribute('aria-current','step'):e.removeAttribute('aria-current'));
+  $('#sn').textContent=`Step ${s+1} of 10`;$('#st').textContent=STEPS[s].t;$('#sd').textContent=STEPS[s].d;AN.anc=anchor();const[t,c]=poseOf(SV[s]);if(quick){fly=null;ctl.target.copy(t);cam.position.copy(c);kick()}else go(t,c)};
+ const seek=(G,quick)=>{S.G=Math.max(0,Math.min(9.9999,G));apply();follow();const s=Math.floor(S.G);if(s!==AN.step)enter(s,quick);kick()};
+ const follow=()=>{if(!AN.anc||Math.floor(S.G)!==AN.step)return;const n=anchor(),d=n.clone().sub(AN.anc);AN.anc=n;if(fly){fly.a.add(d);fly.b.add(d)}else{ctl.target.add(d);cam.position.add(d)}};
+ const playing=v=>{AN.play=v;AN.t=0;$('#pp').textContent=v?'Pause':S.G>9.99?'Replay':'Play';kick()};
+ const tick=now=>{if(!S.an||!AN.play)return false;const dt=AN.t?Math.min(.1,(now-AN.t)/1000):0;AN.t=now;const s=Math.floor(S.G);let G=S.G+dt*$('#speed').value/STEPS[s].s;
+  if(G>=s+1&&(s===9||$('#hold').checked)){seek(s+.9999);playing(false);return true}seek(G);return true};
+ const mode=(an,quick)=>{S.an=an;$('#ex').hidden=$('#views').hidden=an;$('#an').hidden=$('#play').hidden=!an;$('#mEx').setAttribute('aria-pressed',!an);$('#mAn').setAttribute('aria-pressed',an);for(const k of lbs)k.w=0;$('aside').scrollTop=0;
+  if(an){S.L0=S.L;S.on0={...S.on};for(const k in S.on)S.on[k]=true;shows();S.view=-1;for(const q in mats)for(const m of mats[q])m.emissive.set(0);AN.step=-1;AN.last=-1;seek(S.G,quick)}
+  else{AN.play=false;U.uA.value=U.uT.value=0;U.uW.value=-99;for(const o of[naI,kI,pI,pK,chNa,chK,pump,ryr,dhp,pu,ca])o.visible=false;sb.transparent=false;sb.opacity=1;sb.depthWrite=true;sb.needsUpdate=true;AN.sbt=false;mHero.color.set('#ee7488');AN.tm=1;S.L=S.L0||5.2;if(S.on0)S.on=S.on0;length();shows();view(0)}};
+ $('#steps').innerHTML=STEPS.map((s,i)=>`<li><button data-i="${i}">${s.t}</button></li>`).join('');
+ const jump=i=>{AN.step=-1;seek(i);playing(true)};
+ $('#steps').onclick=e=>{const b=e.target.closest('button');if(b)jump(+b.dataset.i)};
+ $('#mEx').onclick=()=>S.an&&mode(false);$('#mAn').onclick=()=>{if(!S.an){S.G=0;mode(true);playing(!calm.matches)}};
+ $('#pp').onclick=()=>{if(AN.play)return playing(false);if(S.G>9.99)return jump(0);if(S.G%1>.999)return jump(Math.floor(S.G)+1);playing(true)};
+ $('#prev').onclick=()=>jump(Math.max(0,Math.floor(S.G)-(S.G%1<.25?1:0)));$('#next').onclick=()=>jump(Math.min(9,Math.floor(S.G)+1));
+ $('#pos').oninput=e=>{playing(false);seek(+e.target.value);playing(false)};
+ {const row=(f,lo,hi,y)=>'M'+range(0,231).map(i=>`${70+i},${(y-34*(f(i/23)-lo)/(hi-lo)).toFixed(1)}`).join('L');
+  $('#chart').innerHTML=[['Membrane','potential',vm,-85,35,'#8b5cf6'],['Calcium','',cac,0,1,CA],['Force','',force,0,1,'#e0456a']].map(([a,b,f,lo,hi,c],i)=>{const y=44+i*50;return`<text x="0" y="${b?y-18:y-12}">${a}</text>${b?`<text x="0" y="${y-3}">${b}</text>`:''}<path class="ax" d="M70 ${y+3}H300"/><path d="${row(f,lo,hi,y)}" stroke="${c}"/>`}).join('')+'<line class="cur" y1="4" y2="150"/>'+[1,2,3,4,5,6,7,8,9,10].map(n=>`<text x="${70+23*n-11.5}" y="166" text-anchor="middle">${n}</text>`).join('')}
+ AN.nuc=()=>heroState(fr(AN.cyc+hero.c0))[1];
+ const wasAn=location.hash==='#contraction';S.an=false;
+ length();shows();select(S.sel);mark();if(S.view<0){S.view=0;mark()}
+ $('#wait').remove();size();if(wasAn){mode(true,true)}const ro=new ResizeObserver(size);ro.observe(stage);
+ document.fonts?.ready.then(()=>{for(const k of lbs)k.w=0;kick()});
+};
+if(!T||!T.OrbitControls)$('#wait').textContent='The 3D library did not load. Check the connection and reload the page.';
+else start();
+}
+</script></body></html>
